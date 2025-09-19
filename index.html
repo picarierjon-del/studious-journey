@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<title>SmartBiz Pro</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SmartBiz Pro">
+<style>
+:root{--bg:#0b0c10;--card:#12141a;--text:#f2f5ff;--accent:#3b82f6;--ok:#10b981;--bad:#ef4444;--warn:#f59e0b}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,system-ui}
+header{position:sticky;top:0;background:#0b0c10ee;padding:10px;z-index:10}
+.tab{margin:0 4px;padding:8px 14px;border:none;border-radius:20px;background:#1b1e24;color:#ccc}
+.tab.active{background:var(--accent);color:#fff}
+.card{background:var(--card);border-radius:14px;margin:12px;padding:14px}
+input,select,button{width:100%;padding:10px;border-radius:12px;border:1px solid #333;background:#0f1117;color:var(--text)}
+button{cursor:pointer}
+table{width:100%;border-collapse:collapse}th,td{padding:8px;border-bottom:1px solid #333}
+.kpi{padding:10px;background:#0f1117;border-radius:12px;text-align:center;margin:4px}
+.kpi h3{margin:0 0 4px;font-size:13px;color:#aaa}
+.money{font-weight:700}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+canvas{width:100%;height:240px;background:#0f1117;border-radius:12px}
+.small{font-size:12px;color:#aaa}
+</style>
+</head>
+<body>
+<header>
+  <button class="tab active" data-view="add">Aggiungi</button>
+  <button class="tab" data-view="list">Movimenti</button>
+  <button class="tab" data-view="summary">Riepilogo</button>
+</header>
+
+<main>
+<!-- ======== AGGIUNGI ======== -->
+<section class="card" data-section="add">
+  <h2>Nuovo movimento</h2>
+  <label>Data <input type="date" id="date"></label>
+  <label>Tipo
+    <select id="type">
+      <option value="entrata">Entrata (Vendita)</option>
+      <option value="uscita">Uscita (Acquisto)</option>
+    </select>
+  </label>
+  <label>Metodo
+    <select id="method">
+      <option>Contanti</option><option>Bancomat</option><option>Carta</option><option>Bonifico</option>
+    </select>
+  </label>
+  <label>Categoria
+    <select id="category">
+      <option>Vendita prodotti</option>
+      <option>Servizi</option>
+      <option>Affitto</option>
+      <option>Utenze</option>
+      <option>Marketing</option>
+      <option>Spesa</option>
+      <option>Altro</option>
+    </select>
+    <input id="categoryCustom" placeholder="oppure scrivi qui…" />
+  </label>
+  <label>Descrizione <input id="desc"></label>
+  <label>Imponibile (€) <input type="number" id="amount" step="0.01"></label>
+  <label>IVA % 
+    <select id="iva">
+      <option value="22">22%</option>
+      <option value="10">10%</option>
+      <option value="5">5%</option>
+      <option value="4">4%</option>
+      <option value="0">0%</option>
+    </select>
+  </label>
+  <button id="addBtn">+ Aggiungi</button>
+
+  <h3>Ultimi movimenti (conferma immediata)</h3>
+  <table id="miniTable"><thead>
+    <tr><th>Data</th><th>Tipo</th><th>Metodo</th><th>Totale</th><th></th></tr>
+  </thead><tbody></tbody></table>
+  <div style="margin-top:8px">
+    <button id="miniClear" type="button" style="background:#251417;border-color:#3a1b24;color:#fff">
+      Pulisci ultimi 5
+    </button>
+  </div>
+</section>
+
+<!-- ======== LISTA COMPLETA ======== -->
+<section class="card" data-section="list" hidden>
+  <h2>Movimenti</h2>
+  <table><thead>
+    <tr><th>Data</th><th>Tipo</th><th>Metodo</th><th>Categoria</th><th>Descrizione</th><th>Totale</th><th></th></tr>
+  </thead><tbody id="tbody"></tbody></table>
+</section>
+
+<!-- ======== RIEPILOGO ======== -->
+<section class="card" data-section="summary" hidden>
+  <h2>Riepilogo</h2>
+  <div class="kpi"><h3>Entrate</h3><div class="money ok" id="kEntrate">€0</div></div>
+  <div class="kpi"><h3>Uscite</h3><div class="money bad" id="kUscite">€0</div></div>
+  <div class="kpi"><h3>IVA Debito</h3><div class="money" id="kDebito">€0</div></div>
+  <div class="kpi"><h3>IVA Credito</h3><div class="money" id="kCredito">€0</div></div>
+  <!-- Nuove voci -->
+  <div class="kpi"><h3>Saldo netto</h3><div class="money" id="kSaldo">€0</div></div>
+  <div class="kpi"><h3>IVA netta</h3><div class="money" id="kIvaNetta">€0</div></div>
+
+  <canvas id="chart"></canvas>
+  <h3>Report rapido</h3>
+  <select id="period">
+    <option value="W">Ultima settimana</option>
+    <option value="M">Ultimo mese</option>
+    <option value="Q">Ultimo trimestre</option>
+    <option value="Y">Ultimo anno</option>
+  </select>
+  <div class="small" id="report"></div>
+  <h3>Scadenza IVA trimestrale</h3>
+  <div class="small" id="ivaReminder"></div>
+</section>
+</main>
+
+<script>
+const cur = new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'});
+const byId = id=>document.getElementById(id);
+const tabs=[...document.querySelectorAll('.tab')];
+const secs=[...document.querySelectorAll('[data-section]')];
+tabs.forEach(t=>t.onclick=()=>{tabs.forEach(x=>x.classList.remove('active'));t.classList.add('active');secs.forEach(s=>s.hidden=s.dataset.section!==t.dataset.view);if(t.dataset.view==='summary')refreshSummary();});
+byId('date').valueAsDate=new Date();
+
+let data=JSON.parse(localStorage.getItem('smartbizPro')||'[]');
+function save(){localStorage.setItem('smartbizPro',JSON.stringify(data));}
+
+function renderMini(){
+  const tb=document.querySelector('#miniTable tbody');
+  if(!tb) return;
+  tb.innerHTML='';
+  const latest=[...data].sort((a,b)=>new Date(b.d)-new Date(a.d)).slice(0,5);
+  latest.forEach(r=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML = `<td>${r.d}</td><td>${r.type}</td><td>${r.method}</td><td>${cur.format(r.tot)}</td><td><button type="button" class="mini-del" data-id="${r.id}" style="color:#ff4444;font-weight:bold">✖</button></td>`;
+    tb.appendChild(tr);
+  });
+  if(!tb._bound){
+    tb.addEventListener('click', e=>{
+      const btn = e.target.closest('button.mini-del');
+      if(btn){
+        const id = btn.dataset.id;
+        if(confirm('Eliminare questo movimento?')){
+          data = data.filter(x=>x.id!==id);
+          save();
+          renderMini();
+          renderList();
+          refreshSummary();
+        }
+      }
+    });
+    tb._bound=true;
+  }
+  const clearBtn=document.getElementById('miniClear');
+  if(clearBtn && !clearBtn._bound){
+    clearBtn.addEventListener('click',()=>{
+      const latest=[...data].sort((a,b)=>new Date(b.d)-new Date(a.d)).slice(0,5);
+      if(latest.length===0){alert('Nessun movimento da pulire.');return;}
+      if(confirm('Rimuovere tutti i movimenti mostrati (ultimi 5)?')){
+        const ids=new Set(latest.map(x=>x.id));
+        data=data.filter(x=>!ids.has(x.id));
+        save();
+        renderMini();
+        renderList();
+        refreshSummary();
+      }
+    });
+    clearBtn._bound=true;
+  }
+}
+
+byId('addBtn').onclick=()=>{
+  const d=byId('date').value, type=byId('type').value, method=byId('method').value;
+  const cat=byId('categoryCustom').value||byId('category').value;
+  const desc=byId('desc').value;
+  const imp=parseFloat(byId('amount').value)||0;
+  const ivaP=parseFloat(byId('iva').value);
+  const iva=imp*ivaP/100, tot=imp+iva;
+  if(!d||imp<=0){alert('Completa i campi principali');return;}
+  data.push({id:crypto.randomUUID(),d,type,method,cat,desc,imp,iva,tot});
+  save();
+  renderList();
+  renderMini();
+  alert('Movimento salvato');
+};
+
+function renderList(){
+  const tb=byId('tbody');
+  tb.innerHTML='';
+  data.sort((a,b)=>new Date(b.d)-new Date(a.d)).forEach(r=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML = `<td>${r.d}</td><td>${r.type}</td><td>${r.method}</td><td>${r.cat}</td><td>${r.desc||''}</td><td>${cur.format(r.tot)}</td><td><button type="button" class="main-del" data-id="${r.id}" style="color:#ff4444;font-weight:bold">✖</button></td>`;
+    tb.appendChild(tr);
+  });
+  if(!tb._bound){
+    tb.addEventListener('click', e=>{
+      const btn = e.target.closest('button.main-del');
+      if(btn){
+        const id = btn.dataset.id;
+        if(confirm('Eliminare questo movimento?')){
+          data = data.filter(x=>x.id!==id);
+          save();
+          renderList();
+          renderMini();
+          refreshSummary();
+        }
+      }
+    });
+    tb._bound=true;
+  }
+}
+renderList();
+renderMini();
+
+function refreshSummary(){
+  let entr=0,usc=0,deb=0,cred=0;
+  data.forEach(r=>{
+    if(r.type==='entrata'){entr+=r.tot;deb+=r.iva;}
+    else{usc+=r.tot;cred+=r.iva;}
+  });
+  byId('kEntrate').textContent=cur.format(entr);
+  byId('kUscite').textContent=cur.format(usc);
+  byId('kDebito').textContent=cur.format(deb);
+  byId('kCredito').textContent=cur.format(cred);
+  // Nuovi totali
+  const saldo = entr - usc;
+  const ivaNetta = deb - cred;
+  byId('kSaldo').textContent = cur.format(saldo);
+  byId('kIvaNetta').textContent = cur.format(ivaNetta);
+  drawChart();
+  quickReport();
+  ivaReminder();
+}
+
+function drawChart(){
+  const c=byId('chart');const ctx=c.getContext('2d');
+  c.width=c.clientWidth*devicePixelRatio;c.height=240*devicePixelRatio;
+  ctx.fillStyle='#0f1117';ctx.fillRect(0,0,c.width,c.height);
+  let monthly={};data.forEach(r=>{
+    const m=r.d.slice(0,7);monthly[m]=monthly[m]||0;
+    monthly[m]+=r.type==='entrata'?r.tot:-r.tot;
+  });
+  const keys=Object.keys(monthly).sort();
+  const vals=keys.map(k=>monthly[k]);
+  const max=Math.max(...vals.map(v=>Math.abs(v)),1);
+  const w=c.width/keys.length*0.6, pad=40;
+  keys.forEach((k,i)=>{
+    const x=pad+i*(c.width-pad*2)/keys.length;
+    const h=vals[i]/max*(c.height-60);
+    ctx.fillStyle=vals[i]>=0?'#10b981':'#ef4444';
+    ctx.fillRect(x+10,c.height/2-h,w,Math.abs(h));
+    ctx.fillStyle='#aaa';ctx.fillText(k.slice(5),x+15,c.height-10);
+  });
+}
+
+function quickReport(){
+  const p=byId('period').value;
+  const now=new Date();let from=new Date();
+  if(p==='W')from.setDate(now.getDate()-7);
+  if(p==='M')from.setMonth(now.getMonth()-1);
+  if(p==='Q')from.setMonth(now.getMonth()-3);
+  if(p==='Y')from.setFullYear(now.getFullYear()-1);
+  let e=0,u=0;
+  data.forEach(r=>{if(new Date(r.d)>=from){if(r.type==='entrata')e+=r.tot;else u+=r.tot;}});
+  byId('report').textContent=`Periodo: ${cur.format(e-u)} (Entrate ${cur.format(e)} – Uscite ${cur.format(u)})`;
+}
+byId('period').onchange=quickReport;
+
+function ivaReminder(){
+  const now=new Date();const q=Math.floor(now.getMonth()/3)+1;
+  let mEnd=q*3;let y=now.getFullYear();
+  if(mEnd>12){mEnd=3;y++;}
+  const dates=[[4,30],[7,31],[10,31],[1,31]];
+  const [m,d]=dates[q%4];
+  const due=new Date(y,m-1,d);
+  const diff=Math.ceil((due-now)/(1000*60*60*24));
+  byId('ivaReminder').textContent=`Prossima scadenza: ${due.toLocaleDateString()} (mancano ${diff} giorni)`;
+}
+</script>
+</body>
+</html>
